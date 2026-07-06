@@ -1,0 +1,157 @@
+<!-- GAS Web アプリ用ダッシュボード。doGet がデータを注入する。 -->
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --fg: #1a1c1f;
+    --muted: #6b7280; --border: #e3e6ea; --accent: #2563eb;
+    --confirmed: #16a34a; --confirmed-bg: #dcfce7;
+    --estimated: #d97706; --estimated-bg: #fef3c7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181d; --card: #1f2229; --fg: #e6e8eb; --muted: #9aa1ab;
+      --border: #2d313a; --accent: #60a5fa;
+      --confirmed: #4ade80; --confirmed-bg: #14351f;
+      --estimated: #fbbf24; --estimated-bg: #3a2c0a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    background: var(--bg); color: var(--fg); line-height: 1.5; }
+  header { padding: 20px 24px 12px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    padding: 12px 24px; position: sticky; top: 0; background: var(--bg);
+    border-bottom: 1px solid var(--border); z-index: 5; }
+  input[type="search"], select { padding: 7px 10px; border: 1px solid var(--border);
+    border-radius: 8px; background: var(--card); color: var(--fg); font-size: 13px; }
+  input[type="search"] { min-width: 220px; flex: 1; }
+  .count { color: var(--muted); font-size: 13px; margin-left: auto; }
+  main { padding: 12px 24px 48px; }
+  .wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 720px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; cursor: pointer; user-select: none; white-space: nowrap; }
+  th:hover { color: var(--fg); }
+  tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .title { font-weight: 600; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .badge.confirmed { color: var(--confirmed); background: var(--confirmed-bg); }
+  .badge.estimated { color: var(--estimated); background: var(--estimated-bg); }
+  .reasons { color: var(--muted); font-size: 11px; margin-top: 3px; }
+  .domain { color: var(--accent); font-size: 11px; }
+  .owner { white-space: nowrap; }
+  .empty { padding: 48px 24px; text-align: center; color: var(--muted); }
+</style>
+
+<header>
+  <h1>社外アポ一覧</h1>
+  <div class="sub" id="meta"></div>
+</header>
+
+<div class="toolbar">
+  <input type="search" id="q" placeholder="タイトル・相手・担当者で検索…" />
+  <select id="conf">
+    <option value="">確度: すべて</option>
+    <option value="confirmed">確定（社外明記/社外ゲスト）</option>
+    <option value="estimated">推定</option>
+  </select>
+  <select id="owner"><option value="">担当者: すべて</option></select>
+  <span class="count" id="count"></span>
+</div>
+
+<main>
+  <div class="wrap">
+    <table>
+      <thead>
+        <tr>
+          <th data-sort="start">日時</th>
+          <th data-sort="title">タイトル</th>
+          <th data-sort="confidence">確度</th>
+          <th data-sort="owner">担当者</th>
+          <th>相手/場所</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <div class="empty" id="empty" style="display:none">該当する社外アポはありません。</div>
+</main>
+
+<script>
+var PAYLOAD = <?!= dataJson ?>;
+var DATA = PAYLOAD.appointments || [];
+var sortKey = "start", sortAsc = true;
+var $ = function (id) { return document.getElementById(id); };
+function esc(s) { return (s || "").replace(/[&<>"]/g, function (c) {
+  return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+function fmtDate(s) {
+  if (!s) return "";
+  if (s.length <= 10) return s;
+  var d = new Date(s);
+  if (isNaN(d)) return s;
+  var w = ["日","月","火","水","木","金","土"][d.getDay()];
+  var p = function (n) { return String(n).padStart(2, "0"); };
+  return d.getFullYear() + "/" + p(d.getMonth()+1) + "/" + p(d.getDate()) + "(" + w + ") " + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+
+function init() {
+  var gen = PAYLOAD.generated_at ? new Date(PAYLOAD.generated_at).toLocaleString("ja-JP") : "-";
+  $("meta").textContent = (PAYLOAD.count != null ? PAYLOAD.count : DATA.length) + " 件 · 生成 " + gen +
+    (PAYLOAD.errors && PAYLOAD.errors.length ? " · 取得エラー " + PAYLOAD.errors.length + " 件" : "");
+  var owners = DATA.map(function (a) { return a.owner; }).filter(function (v, i, s) { return s.indexOf(v) === i; }).sort();
+  $("owner").innerHTML = '<option value="">担当者: すべて</option>' +
+    owners.map(function (o) { return '<option value="' + esc(o) + '">' + esc(o) + '</option>'; }).join("");
+  render();
+}
+
+function filtered() {
+  var q = $("q").value.trim().toLowerCase();
+  var conf = $("conf").value, owner = $("owner").value;
+  var rows = DATA.filter(function (a) {
+    if (conf && a.confidence !== conf) return false;
+    if (owner && a.owner !== owner) return false;
+    if (q) {
+      var hay = [a.title, a.owner, (a.external_domains||[]).join(" "), (a.attendees||[]).join(" "), a.location].join(" ").toLowerCase();
+      if (hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  });
+  rows.sort(function (a, b) {
+    var x = (a[sortKey] || "").toString(), y = (b[sortKey] || "").toString();
+    return sortAsc ? x.localeCompare(y, "ja") : y.localeCompare(x, "ja");
+  });
+  return rows;
+}
+
+function render() {
+  var rows = filtered();
+  $("count").textContent = rows.length + " / " + DATA.length + " 件";
+  $("empty").style.display = rows.length ? "none" : "block";
+  $("rows").innerHTML = rows.map(function (a) {
+    var domains = (a.external_domains || []).map(function (d) { return '<span class="domain">' + esc(d) + '</span>'; }).join(" ");
+    var attendeeCount = (a.attendees || []).length;
+    return '<tr>' +
+      '<td>' + esc(fmtDate(a.start)) + '</td>' +
+      '<td class="title">' + esc(a.title) +
+        (a.reasons && a.reasons.length ? '<div class="reasons">' + esc(a.reasons.join(" / ")) + '</div>' : '') + '</td>' +
+      '<td><span class="badge ' + a.confidence + '">' + (a.confidence === "confirmed" ? "確定" : "推定") + '</span></td>' +
+      '<td class="owner">' + esc(a.owner) + '</td>' +
+      '<td>' + (domains || (a.location ? '' : '-')) +
+        (a.location ? '<div class="reasons">📍 ' + esc(a.location) + '</div>' : '') +
+        (attendeeCount ? '<div class="reasons">👥 ' + attendeeCount + '名</div>' : '') + '</td>' +
+      '</tr>';
+  }).join("");
+}
+
+["q", "conf", "owner"].forEach(function (id) { $(id).addEventListener("input", render); });
+document.querySelectorAll("th[data-sort]").forEach(function (th) {
+  th.addEventListener("click", function () {
+    var k = th.dataset.sort;
+    if (sortKey === k) sortAsc = !sortAsc; else { sortKey = k; sortAsc = true; }
+    render();
+  });
+});
+init();
+</script>
