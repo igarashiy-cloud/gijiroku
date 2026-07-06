@@ -7,11 +7,13 @@ token.json
 
 # Config with real values (keep only the example)
 config.yaml
+config.minutes.yaml
 
 # Generated data
 data/
 out/
 web/appointments.json
+web/minutes.json
 *.log
 
 # Python

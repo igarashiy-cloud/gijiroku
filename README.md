@@ -1,6 +1,19 @@
-# gijiroku — 社外アポ抽出ツール
+# gijiroku — 社外アポ / 議事録 抽出ツール
 
-社内メンバーの Google カレンダーを横断で読み取り、「社外アポ」らしい予定だけを抽出して一覧表示するツールです。
+2 つの抽出パイプラインを持つツールです。
+
+| 機能 | 入力 | 出力 | エントリ |
+|------|------|------|----------|
+| **社外アポ抽出** | Google カレンダー | 社外アポ一覧 | `python -m gijiroku` |
+| **議事録抽出**（社名別） | Slack 議事録チャンネル | 社名でフォルダ分けした議事録一覧 | `python -m gijiroku.minutes` |
+
+議事録抽出の使い方は [「議事録抽出（Slack → 社名別一覧）」](#議事録抽出slack--社名別一覧) を参照。以下はまず社外アポ抽出の説明です。
+
+---
+
+## 社外アポ抽出
+
+社内メンバーの Google カレンダーを横断で読み取り、「社外アポ」らしい予定だけを抽出して一覧表示します。
 
 例（すべてタイトルに「社外」を含む典型パターン）:
 
@@ -85,6 +98,75 @@ PYTHONPATH=src pytest -q
 
 判定ロジックは外部 API に依存しない純粋関数なので、単体でテスト可能です（`tests/test_classifier.py`）。
 
+## 議事録抽出（Slack → 社名別一覧）
+
+Slack の議事録チャンネル（4 つ）から定型フォーマットの議事録を拾い、
+**「取引先（社名）」でフォルダ分けした一覧**にまとめる機能です。
+
+### 対象フォーマット
+
+各議事録は以下の定型で投稿されている前提です。`取引先：` を社名（グルーピングキー）
+として抽出します。`コメント` / `合意事項` / `ネクストアクション` のように複数行に
+渡る項目は、次のラベルが現れるまでを 1 つの値として束ねます。
+
+```
+@担当メンション
+記録日時：
+打ち合わせ日時：
+件名：
+目的：
+取引先：            ← これを社名として抽出・グルーピング
+商談：
+フェーズ：
+名前：
+URL：
+コメント：
+
+合意事項：
+
+ネクストアクション：
+
+リマインド日：
+```
+
+`取引先：` が無いメッセージ（雑談など）は議事録とみなさず無視します。
+
+### クイックスタート（認証なしで動作確認）
+
+```bash
+# サンプル議事録で抽出→社名グルーピングを実行
+PYTHONPATH=src python -m gijiroku.minutes --demo --out web/minutes.json
+
+# ダッシュボードを開く
+cd web && python -m http.server 8000   # → http://localhost:8000/minutes.html
+```
+
+左に社名フォルダ、右に議事録テーブル（社名ごとに集約）が並びます。
+検索・フェーズ/チャンネルフィルタ付き。右上「JSON読込」から任意の `minutes.json` も開けます。
+
+### 本番運用
+
+1. **Slack App の準備**（導入済みの想定）
+   - Bot トークン（`xoxb-...`）に Bot Token Scopes: `channels:history`,
+     `channels:read`（プライベートチャンネルなら `groups:history`, `groups:read`）。
+   - Bot を対象の 4 チャンネルに `/invite`。
+2. **設定ファイル**
+   ```bash
+   cp config.minutes.example.yaml config.minutes.yaml
+   # slack.channels に 4 チャンネルの ID を記入
+   ```
+3. **実行**（トークンは環境変数推奨。config には直書きしない）
+   ```bash
+   export SLACK_BOT_TOKEN=xoxb-...
+   PYTHONPATH=src python -m gijiroku.minutes --config config.minutes.yaml
+   cp data/minutes.json web/minutes.json   # ダッシュボードに反映
+   ```
+
+> Slack トークンは機密です。`config.minutes.yaml` / `web/minutes.json` は `.gitignore` 済み。
+> 議事録には取引先情報が含まれるため、生成物の共有範囲に注意してください。
+
+---
+
 ## 構成
 
 | パス | 役割 |
@@ -95,8 +177,16 @@ PYTHONPATH=src pytest -q
 | `src/gijiroku/exporter.py` | JSON 出力 |
 | `src/gijiroku/cli.py` | エントリポイント（`--demo` / `--config`） |
 | `src/gijiroku/demo.py` | 認証なしのサンプルデータ |
-| `web/index.html` | 一覧ダッシュボード（単一 HTML） |
-| `config.example.yaml` | 設定サンプル |
+| `web/index.html` | 社外アポ一覧ダッシュボード（単一 HTML） |
+| `config.example.yaml` | 社外アポ抽出の設定サンプル |
+| `src/gijiroku/minutes/parser.py` | 議事録FMTのパース（純粋関数） |
+| `src/gijiroku/minutes/slack_client.py` | Slack API クライアント（トークン、urllib のみ） |
+| `src/gijiroku/minutes/fetcher.py` | チャンネル取得 → 抽出 |
+| `src/gijiroku/minutes/exporter.py` | 社名グルーピング → JSON 出力 |
+| `src/gijiroku/minutes/cli.py` | エントリポイント（`python -m gijiroku.minutes`） |
+| `src/gijiroku/minutes/demo.py` | 認証なしのサンプル議事録 |
+| `web/minutes.html` | 議事録一覧ダッシュボード（社名別・単一 HTML） |
+| `config.minutes.example.yaml` | 議事録抽出の設定サンプル |
 
 ## セキュリティ上の注意
 

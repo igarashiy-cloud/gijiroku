@@ -1,0 +1,25 @@
+# 議事録抽出（Slack → 社名別一覧）の設定サンプル。
+# このファイルを config.minutes.yaml にコピーして値を埋めてください
+# （config.minutes.yaml は .gitignore 済み）。
+
+slack:
+  # Slack Bot トークン。直書きよりも環境変数（token_env）推奨。
+  # token: xoxb-...            # 直書きする場合（このファイルはコミットしないこと）
+  token_env: SLACK_BOT_TOKEN   # この環境変数からトークンを読む
+
+  # 議事録が投稿される 4 つのチャンネル ID（C から始まる ID を推奨）。
+  # チャンネル名でも動くことがあるが、ID が最も確実。Bot を各チャンネルに /invite しておく。
+  channels:
+    - C0111111111
+    - C0222222222
+    - C0333333333
+    - C0444444444
+
+window:
+  days_back: 180   # 何日前まで遡って取得するか。0 以下で全期間。
+
+# 各議事録に Slack の permalink を付ける（chat.getPermalink を叩く分だけ遅くなる）。
+include_permalink: true
+
+output:
+  json: data/minutes.json

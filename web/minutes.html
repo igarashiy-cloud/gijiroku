@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>議事録一覧（社名別） — gijiroku</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --fg: #1a1c1f;
+    --muted: #6b7280; --border: #e3e6ea; --accent: #2563eb;
+    --chip: #eef2ff; --chip-fg: #3730a3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181d; --card: #1f2229; --fg: #e6e8eb; --muted: #9aa1ab;
+      --border: #2d313a; --accent: #60a5fa;
+      --chip: #26304a; --chip-fg: #c7d2fe;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    background: var(--bg); color: var(--fg); line-height: 1.5;
+  }
+  header { padding: 20px 24px 12px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .toolbar {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    padding: 12px 24px; position: sticky; top: 0; background: var(--bg);
+    border-bottom: 1px solid var(--border); z-index: 5;
+  }
+  input[type="search"], select {
+    padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--card); color: var(--fg); font-size: 13px;
+  }
+  input[type="search"] { min-width: 220px; flex: 1; }
+  .count { color: var(--muted); font-size: 13px; margin-left: auto; }
+  .layout { display: flex; align-items: flex-start; gap: 0; }
+  nav {
+    position: sticky; top: 57px; align-self: flex-start;
+    width: 240px; min-width: 200px; max-height: calc(100vh - 57px);
+    overflow-y: auto; padding: 12px; border-right: 1px solid var(--border);
+  }
+  nav .folder {
+    display: flex; justify-content: space-between; gap: 8px; align-items: center;
+    padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 13px;
+    color: var(--fg); text-decoration: none;
+  }
+  nav .folder:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  nav .folder .n { color: var(--muted); font-size: 12px; }
+  nav .folder.active { background: var(--chip); color: var(--chip-fg); font-weight: 600; }
+  main { flex: 1; padding: 12px 24px 64px; min-width: 0; }
+  .company {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    margin: 0 0 18px; overflow: hidden;
+  }
+  .company > h2 {
+    font-size: 15px; margin: 0; padding: 12px 16px;
+    display: flex; align-items: center; gap: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .company > h2 .folder-ico { opacity: .8; }
+  .company > h2 .n {
+    margin-left: auto; font-size: 12px; font-weight: 600;
+    color: var(--chip-fg); background: var(--chip);
+    padding: 2px 9px; border-radius: 999px;
+  }
+  .wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 640px; }
+  th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+  tr:hover td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+  .subject { font-weight: 600; }
+  .subject a { color: inherit; text-decoration: none; }
+  .subject a:hover { text-decoration: underline; }
+  .chip {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    font-size: 11px; font-weight: 600; white-space: nowrap;
+    color: var(--chip-fg); background: var(--chip);
+  }
+  .meta-line { color: var(--muted); font-size: 11px; margin-top: 3px; white-space: pre-wrap; }
+  .nowrap { white-space: nowrap; }
+  .empty, .loader { padding: 48px 24px; text-align: center; color: var(--muted); }
+  .drop {
+    border: 1px dashed var(--border); border-radius: 8px; padding: 8px 12px;
+    font-size: 12px; color: var(--muted); background: var(--card);
+  }
+  .drop input { font-size: 12px; }
+  @media (max-width: 720px) { nav { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>議事録一覧（社名別）</h1>
+  <div class="sub" id="meta">読み込み中…</div>
+</header>
+
+<div class="toolbar">
+  <input type="search" id="q" placeholder="社名・件名・担当・コメントで検索…" />
+  <select id="phase"><option value="">フェーズ: すべて</option></select>
+  <select id="channel"><option value="">チャンネル: すべて</option></select>
+  <label class="drop">JSON読込 <input type="file" id="file" accept="application/json" /></label>
+  <span class="count" id="count"></span>
+</div>
+
+<div class="layout">
+  <nav id="nav"></nav>
+  <main>
+    <div id="groups"></div>
+    <div class="loader" id="loader">minutes.json を読み込んでいます…</div>
+    <div class="empty" id="empty" style="display:none">該当する議事録はありません。</div>
+  </main>
+</div>
+
+<script>
+let GROUPS = [];      // [{company, company_key, count, items:[...]}]
+let META = {};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => (s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function fmtDate(s) {
+  if (!s) return "";
+  const d = new Date(s.replace(/\//g, "-"));
+  if (isNaN(d)) return s;               // 「2026/07/01 14:00」等が Date で解釈できなければ原文
+  const w = ["日","月","火","水","木","金","土"][d.getDay()];
+  const p = (n) => String(n).padStart(2, "0");
+  const hm = (d.getHours() || d.getMinutes()) ? ` ${p(d.getHours())}:${p(d.getMinutes())}` : "";
+  return `${d.getFullYear()}/${p(d.getMonth()+1)}/${p(d.getDate())}(${w})${hm}`;
+}
+
+function allItems() {
+  return GROUPS.flatMap((g) => g.items.map((it) => ({ ...it, _company: g.company, _key: g.company_key })));
+}
+
+function load(payload) {
+  GROUPS = payload.groups || [];
+  META = payload.meta || {};
+  const gen = payload.generated_at ? new Date(payload.generated_at).toLocaleString("ja-JP") : "-";
+  const items = allItems();
+  $("meta").textContent =
+    `${payload.count ?? items.length} 件 · ${payload.company_count ?? GROUPS.length} 社 · 生成 ${gen}` +
+    (META.mode ? ` · mode=${META.mode}` : "") +
+    (payload.errors && payload.errors.length ? ` · 取得エラー ${payload.errors.length} 件` : "");
+
+  fillSelect("phase", "フェーズ", items.map((i) => i.phase));
+  fillSelect("channel", "チャンネル", items.map((i) => i.channel));
+
+  $("loader").style.display = "none";
+  render();
+}
+
+function fillSelect(id, label, values) {
+  const opts = [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, "ja"));
+  $(id).innerHTML = `<option value="">${label}: すべて</option>` +
+    opts.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+}
+
+function filteredGroups() {
+  const q = $("q").value.trim().toLowerCase();
+  const phase = $("phase").value;
+  const channel = $("channel").value;
+  const itemMatch = (it) => {
+    if (phase && it.phase !== phase) return false;
+    if (channel && it.channel !== channel) return false;
+    if (q) {
+      const hay = [it.subject, it.purpose, it.contact_name, it.owner, it.comment,
+        it.agreements, it.next_actions, it.deal, it.phase].join(" ").toLowerCase();
+      return hay.includes(q);
+    }
+    return true;
+  };
+  const out = [];
+  for (const g of GROUPS) {
+    // 社名が検索語に一致すれば、そのフォルダは（フェーズ/チャンネルは効かせつつ）全件対象。
+    const companyHit = q && g.company.toLowerCase().includes(q);
+    const items = g.items.filter((it) => companyHit
+      ? (!phase || it.phase === phase) && (!channel || it.channel === channel)
+      : itemMatch(it));
+    if (items.length) out.push({ ...g, items });
+  }
+  return out;
+}
+
+function render() {
+  const groups = filteredGroups();
+  const total = groups.reduce((n, g) => n + g.items.length, 0);
+  const allTotal = GROUPS.reduce((n, g) => n + g.items.length, 0);
+  $("count").textContent = `${total} / ${allTotal} 件`;
+  $("empty").style.display = groups.length ? "none" : "block";
+
+  // サイドの社名フォルダ一覧
+  $("nav").innerHTML = groups.map((g) =>
+    `<a class="folder" href="#c-${esc(g.company_key)}">
+       <span>📁 ${esc(g.company)}</span><span class="n">${g.items.length}</span>
+     </a>`).join("");
+
+  $("groups").innerHTML = groups.map((g) => `
+    <section class="company" id="c-${esc(g.company_key)}">
+      <h2><span class="folder-ico">📁</span>${esc(g.company)}<span class="n">${g.items.length} 件</span></h2>
+      <div class="wrap">
+        <table>
+          <thead><tr>
+            <th>打合せ日時</th><th>件名</th><th>フェーズ</th><th>先方</th><th>担当</th><th>チャンネル</th>
+          </tr></thead>
+          <tbody>
+            ${g.items.map(rowHtml).join("")}
+          </tbody>
+        </table>
+      </div>
+    </section>`).join("");
+}
+
+function rowHtml(it) {
+  const title = it.permalink
+    ? `<a href="${esc(it.permalink)}" target="_blank" rel="noopener">${esc(it.subject || "(件名なし)")}</a>`
+    : esc(it.subject || "(件名なし)");
+  const extra = [];
+  if (it.purpose) extra.push("🎯 " + it.purpose);
+  if (it.next_actions) extra.push("▶ " + it.next_actions.split("\n")[0]);
+  if (it.remind_date) extra.push("⏰ " + it.remind_date);
+  return `<tr>
+    <td class="nowrap">${esc(fmtDate(it.meeting_at) || it.recorded_at || "")}</td>
+    <td class="subject">${title}
+      ${extra.length ? `<div class="meta-line">${esc(extra.join("  /  "))}</div>` : ""}
+    </td>
+    <td>${it.phase ? `<span class="chip">${esc(it.phase)}</span>` : ""}${it.deal ? `<div class="meta-line">${esc(it.deal)}</div>` : ""}</td>
+    <td>${esc(it.contact_name || "")}</td>
+    <td class="nowrap">${esc(it.owner || "")}</td>
+    <td class="nowrap">${esc(it.channel || "")}</td>
+  </tr>`;
+}
+
+["q", "phase", "channel"].forEach((id) => $(id).addEventListener("input", render));
+$("file").addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { try { load(JSON.parse(r.result)); } catch (err) { alert("JSON の読み込みに失敗: " + err); } };
+  r.readAsText(f);
+});
+
+// 初期ロード: 同ディレクトリの minutes.json を試す（サーバ配信時）
+fetch("./minutes.json")
+  .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(load)
+  .catch(() => {
+    $("loader").innerHTML = "minutes.json が見つかりません。<br>右上の「JSON読込」からファイルを選択してください。";
+  });
+</script>
+</body>
+</html>
