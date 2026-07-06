@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>社外アポ一覧 — gijiroku</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --fg: #1a1c1f;
+    --muted: #6b7280; --border: #e3e6ea; --accent: #2563eb;
+    --confirmed: #16a34a; --confirmed-bg: #dcfce7;
+    --estimated: #d97706; --estimated-bg: #fef3c7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181d; --card: #1f2229; --fg: #e6e8eb; --muted: #9aa1ab;
+      --border: #2d313a; --accent: #60a5fa;
+      --confirmed: #4ade80; --confirmed-bg: #14351f;
+      --estimated: #fbbf24; --estimated-bg: #3a2c0a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    background: var(--bg); color: var(--fg); line-height: 1.5;
+  }
+  header { padding: 20px 24px 12px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .toolbar {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    padding: 12px 24px; position: sticky; top: 0; background: var(--bg);
+    border-bottom: 1px solid var(--border); z-index: 5;
+  }
+  input[type="search"], select {
+    padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--card); color: var(--fg); font-size: 13px;
+  }
+  input[type="search"] { min-width: 220px; flex: 1; }
+  .count { color: var(--muted); font-size: 13px; margin-left: auto; }
+  main { padding: 12px 24px 48px; }
+  .wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 720px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; cursor: pointer; user-select: none; white-space: nowrap; }
+  th:hover { color: var(--fg); }
+  tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .title { font-weight: 600; }
+  .title a { color: inherit; text-decoration: none; }
+  .title a:hover { text-decoration: underline; }
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    font-size: 11px; font-weight: 600; white-space: nowrap;
+  }
+  .badge.confirmed { color: var(--confirmed); background: var(--confirmed-bg); }
+  .badge.estimated { color: var(--estimated); background: var(--estimated-bg); }
+  .reasons { color: var(--muted); font-size: 11px; margin-top: 3px; }
+  .domain { color: var(--accent); font-size: 11px; }
+  .owner { white-space: nowrap; }
+  .empty, .loader { padding: 48px 24px; text-align: center; color: var(--muted); }
+  .drop {
+    border: 1px dashed var(--border); border-radius: 8px; padding: 8px 12px;
+    font-size: 12px; color: var(--muted); background: var(--card);
+  }
+  .drop input { font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>社外アポ一覧</h1>
+  <div class="sub" id="meta">読み込み中…</div>
+</header>
+
+<div class="toolbar">
+  <input type="search" id="q" placeholder="タイトル・相手・担当者で検索…" />
+  <select id="conf">
+    <option value="">確度: すべて</option>
+    <option value="confirmed">確定（社外明記/社外ゲスト）</option>
+    <option value="estimated">推定</option>
+  </select>
+  <select id="owner"><option value="">担当者: すべて</option></select>
+  <label class="drop">JSON読込 <input type="file" id="file" accept="application/json" /></label>
+  <span class="count" id="count"></span>
+</div>
+
+<main>
+  <div class="wrap">
+    <table id="tbl">
+      <thead>
+        <tr>
+          <th data-sort="start">日時</th>
+          <th data-sort="title">タイトル</th>
+          <th data-sort="confidence">確度</th>
+          <th data-sort="owner">担当者</th>
+          <th>相手/場所</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <div class="loader" id="loader">appointments.json を読み込んでいます…</div>
+  <div class="empty" id="empty" style="display:none">該当する社外アポはありません。</div>
+</main>
+
+<script>
+let DATA = [];
+let sortKey = "start", sortAsc = true;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => (s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function fmtDate(s) {
+  if (!s) return "";
+  // 日付のみ(終日)はそのまま
+  if (s.length <= 10) return s;
+  const d = new Date(s);
+  if (isNaN(d)) return s;
+  const w = ["日","月","火","水","木","金","土"][d.getDay()];
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}/${p(d.getMonth()+1)}/${p(d.getDate())}(${w}) ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function load(payload) {
+  DATA = payload.appointments || [];
+  const meta = payload.meta || {};
+  const gen = payload.generated_at ? new Date(payload.generated_at).toLocaleString("ja-JP") : "-";
+  $("meta").textContent = `${payload.count ?? DATA.length} 件 · 生成 ${gen}` +
+    (meta.mode ? ` · mode=${meta.mode}` : "") +
+    (payload.errors && payload.errors.length ? ` · 取得エラー ${payload.errors.length} 件` : "");
+
+  const owners = [...new Set(DATA.map((a) => a.owner))].sort();
+  const sel = $("owner");
+  sel.innerHTML = '<option value="">担当者: すべて</option>' +
+    owners.map((o) => `<option value="${esc(o)}">${esc(o)}</option>`).join("");
+
+  $("loader").style.display = "none";
+  render();
+}
+
+function filtered() {
+  const q = $("q").value.trim().toLowerCase();
+  const conf = $("conf").value;
+  const owner = $("owner").value;
+  let rows = DATA.filter((a) => {
+    if (conf && a.confidence !== conf) return false;
+    if (owner && a.owner !== owner) return false;
+    if (q) {
+      const hay = [a.title, a.owner, (a.external_domains||[]).join(" "), (a.attendees||[]).join(" "), a.location].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  rows.sort((a, b) => {
+    const x = (a[sortKey] || "").toString(), y = (b[sortKey] || "").toString();
+    return sortAsc ? x.localeCompare(y, "ja") : y.localeCompare(x, "ja");
+  });
+  return rows;
+}
+
+function render() {
+  const rows = filtered();
+  $("count").textContent = `${rows.length} / ${DATA.length} 件`;
+  $("empty").style.display = rows.length ? "none" : "block";
+  $("rows").innerHTML = rows.map((a) => {
+    const link = a.html_link
+      ? `<a href="${esc(a.html_link)}" target="_blank" rel="noopener">${esc(a.title)}</a>`
+      : esc(a.title);
+    const domains = (a.external_domains || []).map((d) => `<span class="domain">${esc(d)}</span>`).join(" ");
+    const attendeeCount = (a.attendees || []).length;
+    const partner = domains || (a.location ? "" : "-");
+    return `<tr>
+      <td>${esc(fmtDate(a.start))}</td>
+      <td class="title">${link}
+        ${a.reasons && a.reasons.length ? `<div class="reasons">${esc(a.reasons.join(" / "))}</div>` : ""}
+      </td>
+      <td><span class="badge ${a.confidence}">${a.confidence === "confirmed" ? "確定" : "推定"}</span></td>
+      <td class="owner">${esc(a.owner)}</td>
+      <td>${partner}${a.location ? `<div class="reasons">📍 ${esc(a.location)}</div>` : ""}${attendeeCount ? `<div class="reasons">👥 ${attendeeCount}名</div>` : ""}</td>
+    </tr>`;
+  }).join("");
+}
+
+// イベント
+["q", "conf", "owner"].forEach((id) => $(id).addEventListener("input", render));
+document.querySelectorAll("th[data-sort]").forEach((th) => {
+  th.addEventListener("click", () => {
+    const k = th.dataset.sort;
+    if (sortKey === k) sortAsc = !sortAsc; else { sortKey = k; sortAsc = true; }
+    render();
+  });
+});
+$("file").addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { try { load(JSON.parse(r.result)); } catch (err) { alert("JSON の読み込みに失敗: " + err); } };
+  r.readAsText(f);
+});
+
+// 初期ロード: 同ディレクトリの appointments.json を試す（サーバ配信時）
+fetch("./appointments.json")
+  .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(load)
+  .catch(() => {
+    $("loader").innerHTML = "appointments.json が見つかりません。<br>右上の「JSON読込」からファイルを選択してください。";
+  });
+</script>
+</body>
+</html>

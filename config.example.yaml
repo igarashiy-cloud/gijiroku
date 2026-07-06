@@ -1,0 +1,45 @@
+# gijiroku 設定ファイルのサンプル。
+# このファイルを config.yaml にコピーして値を埋めてください（config.yaml は .gitignore 済み）。
+
+auth:
+  # GCP サービスアカウントの JSON キー。config.yaml からの相対パスでも可。
+  service_account_file: service-account.json
+  # targets.mode: all のとき、Directory API を叩くために「なりすます」管理者メール。
+  # （その管理者のカレンダーではなく、ユーザー列挙にのみ使う）
+  admin_impersonate: admin@uuum.jp
+
+targets:
+  # "all": Directory API で組織全員を自動列挙（admin_impersonate 必須）
+  # "list": 下の users だけを対象にする
+  mode: list
+  users:
+    - sato@uuum.jp
+    - suzuki@uuum.jp
+    - takahashi@uuum.jp
+
+window:
+  days_back: 7      # 何日前から
+  days_forward: 30  # 何日先まで
+  timezone: Asia/Tokyo
+
+classification:
+  # 社外ドメイン判定の基準となる自社ドメイン（複数可）。
+  # ここに一致しないゲストがいれば「確定（社外）」扱い。
+  company_domains:
+    - uuum.jp
+  # タイトルにこれらを含めば無条件で社外扱い。
+  strong_keywords:
+    - 社外
+  # 社内予定を示唆する語（あれば社外から除外）。
+  negative_keywords:
+    - 社内
+    - 1on1
+    - 定例
+    - 全社
+    - 部会
+    - ランチ
+  # 「社外」記載なしを推定で拾うスコア閾値（会社名+2, 商談語+1, 敬称+1）。
+  score_threshold: 3
+
+output:
+  json: data/appointments.json
